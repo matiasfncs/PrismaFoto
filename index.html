@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PrismaFoto</title>
+<style>
+*{box-sizing:border-box}body{background:#101116;color:#eff1f7;font:15px system-ui;margin:auto;max-width:1220px;padding:3vw}header,nav,summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap}strong{font-size:clamp(16px,3vw,24px);margin-right:auto;letter-spacing:-.7px}b{color:#bcabff}button,select{background:#2a2b35;color:inherit;border:0;border-radius:10px;font:inherit;padding:11px;cursor:pointer}button:hover{background:#404254}#save{background:#c2b1ff;color:#181229;font-weight:bold}main{display:grid;grid-template-columns:1fr 300px;gap:20px;margin-top:24px}section,aside{background:#1b1c24;border-radius:18px;padding:20px}section{display:grid;place-items:center;min-width:0;background:radial-gradient(#30313d 1px,transparent 1px) 0 0/14px 14px,#17181f}canvas{max-width:100%;max-height:68vh;box-shadow:0 12px 40px #0005}h2{font-size:18px;margin:0 0 15px}label{display:block;margin:19px 0}output{float:right;color:#c2b1ff}input{width:100%;accent-color:#b9a2ff}p{color:#b4b6c8;font-size:13px}select{width:100%}button:disabled{opacity:.45} @media(max-width:750px){main{grid-template-columns:1fr;gap:12px;margin-top:12px}canvas{max-height:38vh}button{font-size:14px;padding:9px}label{margin:12px 0}}
+</style>
+<header><strong><b>◈</b> PrismaFoto</strong><input hidden type=file accept="image/*" id=file><button id=openPic>Öppna bild</button><button id=save>Spara PNG</button></header>
+<main><section><canvas aria-label="Förhandsvisning"></canvas></section>
+<aside><h2>Justera</h2><select aria-label="Filter"><option>Original</option><option>Film</option><option>Svartvitt</option><option>Solnedgång</option></select><div id=controls></div>
+<nav><button id=rotate>↻ 90°</button><button id=mirror>Spegla</button><button id=reset>Återställ</button></nav>
+<p id=info aria-live=polite></p>Bearbetas lokalt på din enhet.</aside></main>
+<script>
+const $=s=>document.querySelector(s), canvas=$('canvas'), ctx=canvas.getContext('2d',{willReadFrequently:true})
+const demo=document.createElement('canvas'), d=demo.getContext('2d')
+demo.width=1200;demo.height=900
+const sky=d.createLinearGradient(0,0,0,900)
+;['#5750ac','#f08089','#ffca87','#483574'].forEach((c,i)=>sky.addColorStop(i/3,c))
+d.fillStyle=sky;d.fillRect(0,0,1200,900)
+d.fillStyle='#ffedb5';d.beginPath();d.arc(780,345,152,0,7);d.fill()
+;['#a34f78','#623e78','#372960','#1c193e'].forEach((c,i)=>{
+ d.fillStyle=c;d.beginPath();d.moveTo(0,900)
+ for(let x=0;x<=1200;x++)d.lineTo(x,475+i*102+88*Math.sin(x/201+i*2)+33*Math.cos(x/78+i)+7*Math.sin(x/24))
+ d.lineTo(1200,900);d.fill()
+})
+let photo=demo, angle=0, flip=false
+const sliders=['Ljusstyrka','Kontrast','Mättnad','Värme'].map(name=>{
+ const label=document.createElement('label')
+ label.innerHTML=name+'<output>0</output><input type=range min=-100 max=100 value=0>'
+ $('#controls').append(label)
+ const slider=label.lastElementChild
+ slider.oninput=()=>{label.querySelector('output').value=slider.value;queueDraw()}
+ return slider
+})
+let frame
+function queueDraw(){cancelAnimationFrame(frame);frame=requestAnimationFrame(draw)}
+function draw(full=false){
+ const scale=full===true?1:Math.min(1,1100/Math.max(photo.width,photo.height))
+ const w=Math.round(photo.width*scale)||1,h=Math.round(photo.height*scale)||1
+ canvas.width=angle%2?h:w;canvas.height=angle%2?w:h
+ ctx.save();ctx.translate(canvas.width/2,canvas.height/2);ctx.scale(flip?-1:1,1);ctx.rotate(angle*Math.PI/2)
+ ctx.drawImage(photo,-w/2,-h/2,w,h);ctx.restore()
+ const pixels=ctx.getImageData(0,0,canvas.width,canvas.height), a=pixels.data
+ const preset=[[0,0,0,0],[6,-12,-25,14],[0,15,-100,0],[5,10,20,45]][$('select').selectedIndex]
+ const [light,contrast,sat,temp]=sliders.map((el,i)=>+el.value+preset[i])
+ const k=Math.max(0,1+contrast/100),s=Math.max(0,1+sat/100)
+ for(let i=0;i<a.length;i+=4){
+ const y=.2126*a[i]+.7152*a[i+1]+.0722*a[i+2]
+ for(let j=0;j<3;j++)a[i+j]=128+(y+(a[i+j]-y)*s-128)*k+light*1.6+(1-j)*temp*.55
+ }
+ ctx.putImageData(pixels,0,0)
+ $('#info').textContent=(photo===demo?'Demobild · ':'')+(angle%2?photo.height+' × '+photo.width:photo.width+' × '+photo.height)+' px'
+}
+function reset(){angle=0;flip=false;$('select').selectedIndex=0;sliders.forEach(el=>{el.value=0;el.previousElementSibling.value=0});draw()}
+$('#openPic').onclick=()=>$('#file').click()
+$('#file').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return
+ const url=URL.createObjectURL(file),img=new Image()
+ try{img.src=url;await img.decode()
+ if(img.width*img.height>16000000||Math.max(img.width,img.height)>8192)throw Error()
+ photo=img;reset()}catch{$('#info').textContent='Kunde inte öppna bilden. Prova JPG eller PNG upp till 16 MP och 8192 px per sida.'}
+ finally{URL.revokeObjectURL(url);e.target.value=''}
+}
+$('select').onchange=queueDraw
+$('#rotate').onclick=()=>{angle=(angle+(flip?3:1))%4;draw()}
+$('#mirror').onclick=()=>{flip=!flip;draw()}
+$('#reset').onclick=reset
+$('#save').onclick=()=>{
+ try{draw(true);canvas.toBlob(blob=>{
+ if(!blob){alert('Exporten misslyckades');return}
+ const link=document.createElement('a');link.download='PrismaFoto.png';link.href=URL.createObjectURL(blob);link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+ })}catch{alert('Exporten misslyckades. Prova en mindre bild.')}finally{draw()}
+}
+draw()
+</script></html>
